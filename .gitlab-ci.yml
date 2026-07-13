@@ -1,0 +1,190 @@
+# ChillPay — GitLab CI/CD
+# แนวคิด: แต่ละ service มี job build+deploy ของตัวเอง trigger เฉพาะเมื่อไฟล์ที่เกี่ยวข้องเปลี่ยน
+# - Internal, BankInterface, Worker, Content: แต่ละตัวเป็น 1 project เดียวจบในตัว (รวม
+#   Entity/Service/DbContext/Repository/test code เข้าด้วยกันหมดแล้ว ไม่มี Core/Infrastructure/
+#   test project แยกอีกต่อไป) จึง trigger เฉพาะเมื่อโค้ดของ service นั้นเปลี่ยน ไม่กระทบ service อื่น
+# - `dotnet test` รันตรงกับ .csproj ของ service เลย (ค่า default IncludeTests=true ทำให้ test
+#   framework/test code ถูก compile เข้ามาด้วยตอนรันคำสั่งนี้ — ต่างจากตอน publish ใน Dockerfile
+#   ที่ส่ง -p:IncludeTests=false เพื่อไม่ให้ test code ติดไปกับ production image)
+
+stages:
+  - build
+  - test
+  - docker
+  - deploy
+
+variables:
+  DOCKER_REGISTRY: $CI_REGISTRY
+  DOCKER_IMAGE_BASE: $CI_REGISTRY_IMAGE
+  DOTNET_VERSION: "9.0"
+
+# ---------- Template กลาง ----------
+.dotnet_build_template: &dotnet_build
+  image: mcr.microsoft.com/dotnet/sdk:9.0
+  stage: build
+  cache:
+    key: "$CI_COMMIT_REF_SLUG-nuget"
+    paths:
+      - .nuget/packages
+  variables:
+    NUGET_PACKAGES: "$CI_PROJECT_DIR/.nuget/packages"
+
+.docker_build_template: &docker_build
+  image: docker:24
+  stage: docker
+  services:
+    - docker:24-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+.deploy_template: &deploy
+  image: bitnami/kubectl:latest
+  stage: deploy
+
+# ============================================================
+# Service #1: ChillPay.Internal
+# ============================================================
+test-internal:
+  <<: *dotnet_build
+  stage: test
+  script:
+    - dotnet restore ChillPay.sln
+    - dotnet test src/ChillPay.Internal/ChillPay.Internal.csproj -c Release --logger "console;verbosity=detailed"
+  rules:
+    - changes:
+        - src/ChillPay.Internal/**/*
+
+docker-internal:
+  <<: *docker_build
+  script:
+    - docker build -f src/ChillPay.Internal/Dockerfile -t "$DOCKER_IMAGE_BASE/internal:$CI_COMMIT_SHORT_SHA" -t "$DOCKER_IMAGE_BASE/internal:latest" .
+    - docker push "$DOCKER_IMAGE_BASE/internal:$CI_COMMIT_SHORT_SHA"
+    - docker push "$DOCKER_IMAGE_BASE/internal:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.Internal/**/*
+
+deploy-internal:
+  <<: *deploy
+  needs: ["docker-internal"]
+  script:
+    - kubectl set image deployment/chillpay-internal internal="$DOCKER_IMAGE_BASE/internal:$CI_COMMIT_SHORT_SHA" -n chillpay
+    - kubectl rollout status deployment/chillpay-internal -n chillpay
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.Internal/**/*
+  environment:
+    name: production/internal
+
+# ============================================================
+# Service #2: ChillPay.Content (ไม่ผูกกับ service อื่นเลย)
+# ============================================================
+test-content:
+  <<: *dotnet_build
+  stage: test
+  script:
+    - dotnet restore ChillPay.sln
+    - dotnet test src/ChillPay.Content/ChillPay.Content.csproj -c Release --logger "console;verbosity=detailed"
+  rules:
+    - changes:
+        - src/ChillPay.Content/**/*
+
+docker-content:
+  <<: *docker_build
+  script:
+    - docker build -f src/ChillPay.Content/Dockerfile -t "$DOCKER_IMAGE_BASE/content:$CI_COMMIT_SHORT_SHA" -t "$DOCKER_IMAGE_BASE/content:latest" .
+    - docker push "$DOCKER_IMAGE_BASE/content:$CI_COMMIT_SHORT_SHA"
+    - docker push "$DOCKER_IMAGE_BASE/content:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.Content/**/*
+
+deploy-content:
+  <<: *deploy
+  needs: ["docker-content"]
+  script:
+    - kubectl set image deployment/chillpay-content content="$DOCKER_IMAGE_BASE/content:$CI_COMMIT_SHORT_SHA" -n chillpay
+    - kubectl rollout status deployment/chillpay-content -n chillpay
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.Content/**/*
+  environment:
+    name: production/content
+
+# ============================================================
+# Service #3: ChillPay.BankInterface
+# ============================================================
+test-bankinterface:
+  <<: *dotnet_build
+  stage: test
+  script:
+    - dotnet restore ChillPay.sln
+    - dotnet test src/ChillPay.BankInterface/ChillPay.BankInterface.csproj -c Release --logger "console;verbosity=detailed"
+  rules:
+    - changes:
+        - src/ChillPay.BankInterface/**/*
+
+docker-bankinterface:
+  <<: *docker_build
+  script:
+    - docker build -f src/ChillPay.BankInterface/Dockerfile -t "$DOCKER_IMAGE_BASE/bankinterface:$CI_COMMIT_SHORT_SHA" -t "$DOCKER_IMAGE_BASE/bankinterface:latest" .
+    - docker push "$DOCKER_IMAGE_BASE/bankinterface:$CI_COMMIT_SHORT_SHA"
+    - docker push "$DOCKER_IMAGE_BASE/bankinterface:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.BankInterface/**/*
+
+deploy-bankinterface:
+  <<: *deploy
+  needs: ["docker-bankinterface"]
+  script:
+    - kubectl set image deployment/chillpay-bankinterface bankinterface="$DOCKER_IMAGE_BASE/bankinterface:$CI_COMMIT_SHORT_SHA" -n chillpay
+    - kubectl rollout status deployment/chillpay-bankinterface -n chillpay
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.BankInterface/**/*
+  environment:
+    name: production/bankinterface
+
+# ============================================================
+# Service #4: ChillPay.Worker
+# ============================================================
+test-worker:
+  <<: *dotnet_build
+  stage: test
+  script:
+    - dotnet restore ChillPay.sln
+    - dotnet test src/ChillPay.Worker/ChillPay.Worker.csproj -c Release --logger "console;verbosity=detailed"
+  rules:
+    - changes:
+        - src/ChillPay.Worker/**/*
+
+docker-worker:
+  <<: *docker_build
+  script:
+    - docker build -f src/ChillPay.Worker/Dockerfile -t "$DOCKER_IMAGE_BASE/worker:$CI_COMMIT_SHORT_SHA" -t "$DOCKER_IMAGE_BASE/worker:latest" .
+    - docker push "$DOCKER_IMAGE_BASE/worker:$CI_COMMIT_SHORT_SHA"
+    - docker push "$DOCKER_IMAGE_BASE/worker:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.Worker/**/*
+
+deploy-worker:
+  <<: *deploy
+  needs: ["docker-worker"]
+  script:
+    - kubectl set image deployment/chillpay-worker worker="$DOCKER_IMAGE_BASE/worker:$CI_COMMIT_SHORT_SHA" -n chillpay
+    - kubectl rollout status deployment/chillpay-worker -n chillpay
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - src/ChillPay.Worker/**/*
+  environment:
+    name: production/worker

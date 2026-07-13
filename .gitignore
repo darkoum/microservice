@@ -1,0 +1,28 @@
+# Build results
+bin/
+obj/
+out/
+
+# Rider / VS
+.vs/
+.idea/
+*.user
+*.suo
+
+# Dotnet
+project.lock.json
+project.fragment.lock.json
+artifacts/
+.nuget/
+
+# Env / secrets
+.env
+*.env.local
+appsettings.*.local.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

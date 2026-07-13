@@ -1,0 +1,52 @@
+version: "3.9"
+
+services:
+  chillpay-internal:
+    build:
+      context: .
+      dockerfile: src/ChillPay.Internal/Dockerfile
+    container_name: chillpay-internal
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver-external.example.com,1433;Database=chillpay;User Id=chillpay;Password=changeme;TrustServerCertificate=True"
+      BankGateway__BaseUrl: "https://bank-sandbox.example.com"
+      ASPNETCORE_ENVIRONMENT: "Development"
+    ports:
+      - "5001:8080"
+
+  chillpay-bankinterface:
+    build:
+      context: .
+      dockerfile: src/ChillPay.BankInterface/Dockerfile
+    container_name: chillpay-bankinterface
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver-external.example.com,1433;Database=chillpay;User Id=chillpay;Password=changeme;TrustServerCertificate=True"
+      ExternalNotify__BaseUrl: "https://partner.example.com"
+      ASPNETCORE_ENVIRONMENT: "Development"
+    ports:
+      - "5002:8080"
+
+  chillpay-worker:
+    build:
+      context: .
+      dockerfile: src/ChillPay.Worker/Dockerfile
+    container_name: chillpay-worker
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__DefaultConnection: "Server=sqlserver-external.example.com,1433;Database=chillpay;User Id=chillpay;Password=changeme;TrustServerCertificate=True"
+      BankGateway__BaseUrl: "https://bank-sandbox.example.com"
+
+  chillpay-content:
+    build:
+      context: .
+      dockerfile: src/ChillPay.Content/Dockerfile
+    container_name: chillpay-content
+    restart: unless-stopped
+    depends_on:
+      - chillpay-internal
+    environment:
+      InternalApi__BaseUrl: "http://chillpay-internal:8080"
+      ASPNETCORE_ENVIRONMENT: "Development"
+    ports:
+      - "5003:8080"

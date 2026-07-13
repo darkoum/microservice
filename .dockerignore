@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.idea/
+**/*.user
+.git/
+.gitignore
+.gitlab-ci.yml
+README.md
+docker-compose.yml
+src/*/Tests/

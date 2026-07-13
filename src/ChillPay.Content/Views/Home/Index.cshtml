@@ -1,0 +1,25 @@
+@model PaymentViewModel
+@{
+    ViewData["Title"] = "ตัวอย่างหน้าชำระเงิน";
+}
+
+<div class="card">
+    <div class="brand">ChillPay</div>
+    <div class="subtitle">สแกนเพื่อชำระเงิน (ตัวอย่าง)</div>
+
+    <div class="qr-wrap">
+        <img src="data:image/png;base64,@Model.QrCodeBase64" alt="QR code สำหรับชำระเงิน" />
+    </div>
+
+    <div class="amount">฿@Model.Amount.ToString("N2")</div>
+    <div class="amount-label">จำนวนเงินที่ต้องชำระ</div>
+
+    <div class="details">
+        <div class="row"><span class="k">บัญชีปลายทาง</span><span class="v">@Model.DestinationAccount</span></div>
+        <div class="row"><span class="k">เลขที่อ้างอิง</span><span class="v">@Model.Reference</span></div>
+        <div class="row"><span class="k">สถานะ</span><span class="v">@Model.Status</span></div>
+    </div>
+
+    <div class="badge">รอการชำระเงิน</div>
+    <div class="note">หน้านี้เป็นตัวอย่าง (demo) ใช้ข้อมูลจำลอง ไม่ได้เชื่อมกับรายการจริง</div>
+</div>
